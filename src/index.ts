@@ -10,7 +10,8 @@ import {
   PARTS,
 } from 'zipcodekit';
 import { type Database, openDatabase } from './database.ts';
-import { clear, startLoad } from './load.ts';
+import { clear, type Place, startLoad } from './load.ts';
+import { namesOf } from './names.ts';
 import { liveYears, missingSteps } from './structure.ts';
 
 // One load at a time in a database. PostgreSQL gives the lock back when the connection ends.
@@ -35,42 +36,46 @@ async function unlock(database: Database): Promise<void> {
 }
 
 async function prepare(
-  database: Database,
+  { database, names }: Place,
   parts: readonly Part[],
 ): Promise<void> {
   await database.transaction(async () => {
     await database.run(`SELECT pg_advisory_xact_lock(${LOCK})`);
-    for (const step of await missingSteps(database, parts)) {
+    for (const step of await missingSteps(database, names, parts)) {
       await database.run(step);
     }
   });
 }
 
-async function begin(database: Database, dataset: Dataset): Promise<Load> {
-  if ((await missingSteps(database, dataset.parts)).length > 0) {
+async function begin(place: Place, dataset: Dataset): Promise<Load> {
+  const { database, names } = place;
+  if ((await missingSteps(database, names, dataset.parts)).length > 0) {
     throw new ConnectorError(
       'not_prepared',
       'The tables are missing or too old. Load without --data-only to make them.',
     );
   }
   await lock(database);
-  await clear(database, PARTS);
-  return await startLoad(database, dataset, async () => {
+  await clear(database, names, PARTS);
+  return await startLoad(place, dataset, async () => {
     await unlock(database);
   });
 }
 
-export const connect: Connect = async url => {
-  const database = await openDatabase(url);
+export const connect: Connect = async (url, destination = {}) => {
+  const names = namesOf(destination);
+  const database = await openDatabase(url, destination.database);
+  const place: Place = { database, names };
   return {
     parts: PARTS,
+    tables: names.tables,
     plan: async parts =>
-      (await missingSteps(database, parts)).map(step => `${step};`),
+      (await missingSteps(database, names, parts)).map(step => `${step};`),
     prepare: async parts => {
-      await prepare(database, parts);
+      await prepare(place, parts);
     },
-    live: async () => await liveYears(database),
-    begin: async dataset => await begin(database, dataset),
+    live: async () => await liveYears(database, names),
+    begin: async dataset => await begin(place, dataset),
     close: async () => {
       await database.close();
     },

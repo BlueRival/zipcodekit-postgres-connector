@@ -25,7 +25,7 @@ export interface Database {
 const UNREACHABLE =
   'No PostgreSQL server answers at the address in ZIPCODEKIT_URL.';
 const DENIED =
-  'PostgreSQL refuses the user, the password or the database in ZIPCODEKIT_URL.';
+  'PostgreSQL refuses the user, the password or the database. Look at ZIPCODEKIT_URL and --database.';
 
 // By SQLSTATE, or by the error code of the network.
 const MEANINGS: Readonly<
@@ -48,7 +48,7 @@ const MEANINGS: Readonly<
   ],
   '42P07': [
     'name_taken',
-    'The schema zipcodekit has a table that this tool did not make. Rename or move it.',
+    'A table that this load needs is there already, and this tool did not make it for this part. Rename it, or choose another name with --tables.',
   ],
   '23503': [
     'in_use',
@@ -84,8 +84,24 @@ async function inTransaction(
   }
 }
 
-async function connectTo(url: string): Promise<Client> {
-  const client = new Client({ connectionString: url });
+const ADDRESS = /^(?<server>\w+:\/\/[^/?]*)(?:\/[^?]*)?(?<options>\?.*)?$/u;
+
+// postgres://user:password@host/name?options, with another name in it.
+function withDatabase(url: string, name?: string): string {
+  if (name === undefined) {
+    return url;
+  }
+  if (!ADDRESS.test(url)) {
+    throw new ConnectorError(
+      'not_supported',
+      '--database needs an address in ZIPCODEKIT_URL that looks like postgres://user:password@host. Name the database in the address instead.',
+    );
+  }
+  return url.replace(ADDRESS, `$<server>/${name}$<options>`);
+}
+
+async function connectTo(url: string, name?: string): Promise<Client> {
+  const client = new Client({ connectionString: withDatabase(url, name) });
   // A connection that breaks between two statements. The next statement fails with it.
   client.on('error', () => {});
   await client.connect().catch((caught: Error) => {
@@ -94,15 +110,22 @@ async function connectTo(url: string): Promise<Client> {
   return client;
 }
 
-/** Connects to the database at the address. */
-export async function openDatabase(url: string): Promise<Database> {
-  const client = await connectTo(url);
-  const query: Query = async (sql, values = []) => {
+const queryOn =
+  (client: Readonly<Pick<Client, 'query'>>): Query =>
+  async (sql, values = []) => {
     const result = await client.query(sql, values).catch((caught: Error) => {
       throw explain(caught);
     });
     return result.rows;
   };
+
+/** Connects to the database at the address, or to the one with this name there. */
+export async function openDatabase(
+  url: string,
+  name?: string,
+): Promise<Database> {
+  const client = await connectTo(url, name);
+  const query = queryOn(client);
   return {
     async rows(row, sql, values) {
       return z.array(row).parse(await query(sql, values));

@@ -4,7 +4,8 @@
 import { readFileSync } from 'node:fs';
 import { Client } from 'pg';
 import { z } from 'zod';
-import type { Place, TestTarget } from 'zipcodekit/test-kit';
+import { PARTS, type Tables } from 'zipcodekit';
+import { type Place, type Queries, type TestTarget } from 'zipcodekit/test-kit';
 import { connect } from '../../src/index.ts';
 
 const METERS = 1000;
@@ -43,8 +44,30 @@ const zips = async (
     .parse(await sql(text, values))
     .map(row => row.zip);
 
+// The query of the README, asked of tables with other names.
+const withTables = (query: string, tables: Tables): string =>
+  PARTS.reduce((text, part) => {
+    const name = tables[part];
+    return name === undefined
+      ? text
+      : text.replaceAll(`zipcodekit.${part}`, `zipcodekit.${name}`);
+  }, query);
+
+const queriesOf = (tables: Tables): Queries => ({
+  async zip(zip): Promise<Place | undefined> {
+    return z
+      .array(z.object({ lon: z.number(), lat: z.number() }))
+      .parse(await sql(withTables(zipQuery, tables), [zip]))[0];
+  },
+  inState: async state => await zips(withTables(stateQuery, tables), [state]),
+  near: async ({ lon, lat }, kilometers) =>
+    await zips(withTables(nearQuery, tables), [lon, lat, kilometers * METERS]),
+  at: async ({ lon, lat }) =>
+    await zips(withTables(atQuery, tables), [lon, lat]),
+});
+
 export const target: TestTarget = {
-  connect: async () => await connect(url()),
+  connect: async destination => await connect(url(), destination),
   async reset() {
     await sql('DROP SCHEMA IF EXISTS zipcodekit CASCADE');
     await sql('DROP SCHEMA IF EXISTS mine CASCADE');
@@ -52,15 +75,6 @@ export const target: TestTarget = {
   async markNewer() {
     await sql('UPDATE zipcodekit.parts SET layout = 1000');
   },
-  queries: {
-    async zip(zip): Promise<Place | undefined> {
-      return z
-        .array(z.object({ lon: z.number(), lat: z.number() }))
-        .parse(await sql(zipQuery, [zip]))[0];
-    },
-    inState: async state => await zips(stateQuery, [state]),
-    near: async ({ lon, lat }, kilometers) =>
-      await zips(nearQuery, [lon, lat, kilometers * METERS]),
-    at: async ({ lon, lat }) => await zips(atQuery, [lon, lat]),
-  },
+  queries: queriesOf({}),
+  queriesOf,
 };

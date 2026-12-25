@@ -2,6 +2,7 @@
 // to PostgreSQL.
 
 import assert from 'node:assert/strict';
+import { Client } from 'pg';
 import { beforeEach, describe, it } from 'vitest';
 import type { Batch, Connector } from 'zipcodekit';
 import { connectorTests } from 'zipcodekit/test-kit';
@@ -128,6 +129,71 @@ describe('a load', () => {
       await sql((await connector.plan(['points', 'states'])).join('\n'));
       assert.deepEqual(await connector.plan(['points', 'states']), []);
     });
+  });
+});
+
+describe('the destination', () => {
+  beforeEach(async () => {
+    await target.reset();
+    await sql('DROP DATABASE IF EXISTS "other-zips"');
+    await sql('CREATE DATABASE "other-zips"');
+  });
+
+  const inOther = new URL(process.env['ZIPCODEKIT_TEST_URL'] ?? '');
+  inOther.pathname = '/other-zips';
+
+  it('is another database, a schema of the person, and names that need quotes', async () => {
+    const other = new Client({ connectionString: inOther.href });
+    await other.connect();
+    try {
+      await other.query('CREATE SCHEMA "Shared"');
+      await other.query('CREATE TABLE "Shared".parts (mine text)');
+      const connector = await target.connect({
+        database: 'other-zips',
+        schema: 'Shared',
+        tables: { points: 'order', states: 'My-States' },
+      });
+      try {
+        await connector.prepare(['points', 'states', 'counties']);
+        const started = await connector.begin({
+          year: 2030,
+          parts: ['points'],
+        });
+        await started.write(points('00001'));
+        await started.commit();
+        assert.deepEqual(connector.tables, {
+          points: 'Shared.order',
+          states: 'Shared.My-States',
+          counties: 'Shared.zipcodekit_counties',
+          boundaries: 'Shared.zipcodekit_boundaries',
+        });
+        assert.deepEqual(await connector.live(), { points: 2030 });
+      } finally {
+        await connector.close();
+      }
+      const { rows } = await other.query('SELECT zip FROM "Shared"."order"');
+      assert.deepEqual(rows, [{ zip: '00001' }]);
+    } finally {
+      await other.end();
+    }
+    assert.deepEqual(
+      await sql("SELECT FROM pg_namespace WHERE nspname = 'zipcodekit'"),
+      [],
+    );
+  });
+
+  it('is refused when the address has no place for a database', async () => {
+    await assert.rejects(
+      connect('/var/run/postgresql zips', { database: 'geo' }),
+      hasCode('not_supported'),
+    );
+  });
+
+  it('is refused when there is no such database', async () => {
+    await assert.rejects(
+      target.connect({ database: 'nowhere' }),
+      hasCode('denied'),
+    );
   });
 });
 
