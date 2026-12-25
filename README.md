@@ -28,7 +28,7 @@ list every ZIP code in a state or find the ZIP codes nearest a point.
 npm install zipcodekit @zipcodekit/postgres
 ```
 
-You need Node.js 26 or newer and PostgreSQL with PostGIS.
+You need Node.js 22 or newer and PostgreSQL with PostGIS.
 
 The connector comes with the PostgreSQL driver, `pg`. The connector has no command of its own.
 The `zipcodekit` command loads it when you use `--to postgres`.
