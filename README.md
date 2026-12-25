@@ -34,7 +34,7 @@ The connector comes with the PostgreSQL driver, `pg`. The connector has no comma
 The `zipcodekit` command loads it when you use `--to postgres`.
 
 The first two numbers of the connector's version must match those of `zipcodekit`. For example, use
-`@zipcodekit/postgres` `0.1.x` with `zipcodekit` `0.1.x`.
+`@zipcodekit/postgres` `0.2.x` with `zipcodekit` `0.2.x`.
 
 ## Quick start
 
@@ -56,8 +56,8 @@ To see what Zipcode Kit would run to make or update the tables, set `ZIPCODEKIT_
 
 ## Tables
 
-The connector creates the `zipcodekit` schema and puts all its tables there. If your database doesn't have
-the PostGIS extension, the connector can't create the tables.
+By default, Zipcode Kit creates the tables below in the `zipcodekit` schema of the database named in
+`ZIPCODEKIT_URL`. The tables need the PostGIS extension.
 
 Areas are in square meters.
 
@@ -74,7 +74,45 @@ in all the tables in one transaction. The tables stay in place, so your views an
 
 Zipcode Kit refuses a second load while one is running.
 
+## Choose where the data goes
+
+Both `load` and `plan` let you choose the database, schema and table names. Use `--database` to override
+the database name in `ZIPCODEKIT_URL`. The database must already exist.
+
+Suppose you want the ZIP codes in the `geo` schema of your `maps` database. With `--schema geo`,
+Zipcode Kit creates the schema if needed. It names the points table `geo.zipcodekit_points` to avoid a
+conflict with an existing `geo.points` table. Use `--tables` to call it `geo.zip_points` instead.
+
+```sh
+npx zipcodekit load --to postgres --database maps --schema geo \
+  --tables points=zip_points,states=zip_states
+```
+
+The command loads the states into `geo.zip_states`. Each part you leave out of `--tables` keeps its
+default name for the schema. Here, the counties go into `geo.zipcodekit_counties`.
+
+Separate the `part=name` pairs in `--tables` with commas. If you use `--include`, every part you name in
+`--tables` must also appear in `--include`.
+
+Database, schema and table names can contain letters, digits, underscores and hyphens. Start each name
+with a letter or an underscore. Table names you choose can have up to 48 characters and can't start
+with `zipcodekit`.
+
+Zipcode Kit keeps a record of what's loaded in the same schema as your data. It also fills temporary
+tables there and removes them when the load finishes.
+
+If a table already exists and Zipcode Kit didn't create it for that part, the command stops and leaves
+the table alone.
+
+Use the same options for each update. New names give you a second set of tables in the same database.
+Zipcode Kit never deletes the tables under the old names.
+
 ## Queries
+
+The queries below use the default names. Run them in the database you chose, using your schema and table
+names. For example, replace `zipcodekit.points` with `geo.zip_points`.
+
+Put double quotes around any name that contains a hyphen or a capital letter, as in `geo."Zip-Points"`.
 
 We run all four queries against a real PostgreSQL database in the connector's tests.
 

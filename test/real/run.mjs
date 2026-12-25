@@ -61,7 +61,7 @@ try {
   const url = `postgres://postgres:zipcodekit@${docker('port', id, '5432')}/postgres`;
   const planned = await planWhenReady(url);
   assert.equal(planned.error, '');
-  assert.match(planned.out, /^CREATE SCHEMA zipcodekit;$/mu);
+  assert.match(planned.out, /^CREATE SCHEMA "zipcodekit";$/mu);
   console.log('zipcodekit plan finds the installed connector');
 
   const connector = await connect(url);
