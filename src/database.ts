@@ -3,6 +3,7 @@
 import { Client } from 'pg';
 import { z } from 'zod';
 import { ConnectorError, type ConnectorErrorCode } from 'zipcodekit';
+import { withDatabase } from './address.ts';
 
 type Value = string | number;
 
@@ -82,22 +83,6 @@ async function inTransaction(
     await query('ROLLBACK');
     throw caught;
   }
-}
-
-const ADDRESS = /^(?<server>\w+:\/\/[^/?]*)(?:\/[^?]*)?(?<options>\?.*)?$/u;
-
-// postgres://user:password@host/name?options, with another name in it.
-function withDatabase(url: string, name?: string): string {
-  if (name === undefined) {
-    return url;
-  }
-  if (!ADDRESS.test(url)) {
-    throw new ConnectorError(
-      'not_supported',
-      '--database needs an address in ZIPCODEKIT_URL that looks like postgres://user:password@host. Name the database in the address instead.',
-    );
-  }
-  return url.replace(ADDRESS, `$<server>/${name}$<options>`);
 }
 
 async function connectTo(url: string, name?: string): Promise<Client> {

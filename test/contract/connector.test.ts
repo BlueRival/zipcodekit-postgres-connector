@@ -6,7 +6,7 @@ import { Client } from 'pg';
 import { beforeEach, describe, it } from 'vitest';
 import type { Batch, Connector } from 'zipcodekit';
 import { connectorTests } from 'zipcodekit/test-kit';
-import { connect } from '../../src/index.ts';
+import { connect } from '../../src/connector.ts';
 import { sql, target } from './target.ts';
 
 describe('the test kit', () => {
