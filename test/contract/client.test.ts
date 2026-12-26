@@ -90,6 +90,24 @@ describe('the client of PostgreSQL', () => {
     await client.close();
   });
 
+  it('does not take a table that was made and never filled for a loaded part', async () => {
+    const connector = await connect(url());
+    await connector.prepare(['points']);
+    await connector.close();
+    const client = await openClient({ url: url() });
+    assert.deepEqual(await client.loaded(), {});
+    await assert.rejects(client.find('80001'), { code: 'not_loaded' });
+    await client.close();
+  });
+
+  it('says that the server could not answer', async () => {
+    await load(...EVERYTHING);
+    const client = await openClient({ url: url() });
+    await sql('ALTER TABLE zipcodekit.points DROP COLUMN land_m2');
+    await assert.rejects(client.find('80001'), { code: 'failed' });
+    await client.close();
+  });
+
   it('looks in the database that is named, in place of the one in the address', async () => {
     await assert.rejects(openClient({ url: url(), database: 'not_there' }), {
       code: 'denied',

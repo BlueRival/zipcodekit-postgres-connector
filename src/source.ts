@@ -50,11 +50,11 @@ const MEANINGS: Readonly<Record<string, readonly [ClientErrorCode, string]>> = {
   ],
 };
 
-const codeSchema = z.object({ code: z.string() });
+// An error without a code has a meaning of its own.
+const codeSchema = z.object({ code: z.string().catch('') });
 
 function explain(error: Error): Error {
-  const { data } = codeSchema.safeParse(error);
-  const meaning = MEANINGS[data?.code ?? ''];
+  const meaning = MEANINGS[codeSchema.parse(error).code];
   return meaning === undefined ? error : new ClientError(...meaning, error);
 }
 
@@ -170,11 +170,13 @@ async function loadedIn(
   rows: Rows,
   names: Names,
 ): ReturnType<Source['loaded']> {
-  const [found] = await rows(
+  const found = await rows(
     isThereSchema,
     `SELECT to_regclass('${names.ledger}') IS NOT NULL AS ledger`,
   );
-  const parts = found?.ledger === true ? await readLedger(rows, names) : [];
+  const parts = found.some(({ ledger }) => ledger)
+    ? await readLedger(rows, names)
+    : [];
   return Object.fromEntries(
     parts.flatMap(({ part, layout, year }) =>
       year === null ? [] : [[part, { layout, year }]],
