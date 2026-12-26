@@ -15,6 +15,8 @@
 With [Zipcode Kit](https://github.com/BlueRival/zipcodekit) and PostGIS, your app can look up a ZIP code,
 list every ZIP code in a state or find the ZIP codes nearest a point.
 
+If you're new to ZIP codes, read [how US ZIP codes work](https://bluerival.com/oss/zipcodekit/zip-codes).
+
 - **Locations.** You get the longitude and latitude of each ZIP code.
 - **Counties.** You get every county each ZIP code covers.
 - **Boundaries.** You can load the shapes of the ZIP code areas to find which one contains a point.
