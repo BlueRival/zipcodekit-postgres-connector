@@ -1,5 +1,9 @@
 # Change log
 
+## 0.2.2 - 2026-12-26
+
+- Changed: The README links an explanation of US ZIP codes.
+
 ## 0.2.1 - 2026-12-25
 
 - Internal: Tests prove that a reload makes no duplicates, and that a reader never sees a mix of old and new data.
