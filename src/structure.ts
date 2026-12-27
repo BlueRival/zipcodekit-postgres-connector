@@ -1,7 +1,7 @@
 // What is in the database, and what is missing there.
 
 import { z } from 'zod';
-import { ConnectorError, type Part, PARTS } from 'zipcodekit';
+import { ConnectorError, type Part } from 'zipcodekit';
 import type { Database } from './database.ts';
 import {
   CREATE_EXTENSION,
@@ -10,6 +10,7 @@ import {
   recordStep,
   stepsOf,
 } from './layout.ts';
+import { type PartRow, readLedger } from './ledger.ts';
 import type { Names } from './names.ts';
 
 const foundSchema = z.object({
@@ -23,33 +24,15 @@ const findIn = ({ schemaName, ledger }: Names): string => `SELECT
   EXISTS (SELECT FROM pg_extension WHERE extname = 'postgis') AS extension,
   to_regclass('${ledger}') IS NOT NULL AS ledger`;
 
-const rowSchema = z.object({
-  part: z.string(),
-  layout: z.int().min(1),
-  year: z.int().nullable(),
-});
-
-interface PartRow extends Omit<z.output<typeof rowSchema>, 'part'> {
-  readonly part: Part;
-}
-
 interface Found extends z.output<typeof foundSchema> {
   readonly parts: readonly PartRow[];
 }
 
 async function look(database: Database, names: Names): Promise<Found> {
   const found = await database.row(foundSchema, findIn(names));
-  const rows = found.ledger
-    ? await database.rows(
-        rowSchema,
-        `SELECT part, layout, year FROM ${names.ledger}`,
-      )
+  const parts = found.ledger
+    ? await readLedger(async (row, sql) => await database.rows(row, sql), names)
     : [];
-  // The ledger also has the tables that the person has under other names.
-  const parts = PARTS.flatMap(part => {
-    const row = rows.find(one => one.part === names.key(part));
-    return row === undefined ? [] : [{ ...row, part }];
-  });
   return { ...found, parts };
 }
 

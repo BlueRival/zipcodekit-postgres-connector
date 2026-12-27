@@ -5,6 +5,16 @@ declare module 'pg' {
     readonly rows: readonly object[];
   }
 
+  export class Pool {
+    constructor(config: { readonly connectionString: string });
+    query(
+      text: string,
+      values?: readonly (string | number | readonly string[])[],
+    ): Promise<Result>;
+    on(event: 'error', listener: (error: Error) => void): this;
+    end(): Promise<void>;
+  }
+
   export class Client {
     constructor(config: { readonly connectionString: string });
     connect(): Promise<void>;
