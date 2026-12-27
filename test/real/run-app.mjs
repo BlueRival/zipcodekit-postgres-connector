@@ -6,7 +6,7 @@
 import assert from 'node:assert/strict';
 import { existsSync } from 'node:fs';
 import { join } from 'node:path';
-import { ClientError, openClient } from '@zipcodekit/postgres';
+import { ClientError, connect } from '@zipcodekit/postgres';
 
 const installed = join(import.meta.dirname, 'node_modules', '@zipcodekit');
 assert.ok(existsSync(join(installed, 'postgres', 'node_modules')));
@@ -15,7 +15,7 @@ assert.ok(
 );
 
 await assert.rejects(
-  openClient({ url: 'postgres://user:secret@127.0.0.1:1/none' }),
+  connect({ url: 'postgres://user:secret@127.0.0.1:1/none' }),
   error => error instanceof ClientError && error.code === 'unreachable',
 );
 console.log('an app needs no zipcodekit for the client');

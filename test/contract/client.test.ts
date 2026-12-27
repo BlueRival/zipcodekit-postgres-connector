@@ -3,8 +3,8 @@
 
 import assert from 'node:assert/strict';
 import { beforeEach, describe, it } from 'vitest';
-import { connect } from '../../src/connector.ts';
-import { openClient } from '../../src/index.ts';
+import { connect as connectLoader } from '../../src/connector.ts';
+import { connect } from '../../src/index.ts';
 import {
   type ClientTarget,
   clientTests,
@@ -14,11 +14,11 @@ import { EVERYTHING, point } from '../shared/data.ts';
 import { sql, target, url } from './target.ts';
 
 const clientTarget: ClientTarget = {
-  open: async location => await openClient({ url: url(), ...location }),
+  open: async location => await connect({ url: url(), ...location }),
   openNowhere: async () =>
-    await openClient({ url: 'postgres://user:secret@127.0.0.1:1/none' }),
+    await connect({ url: 'postgres://user:secret@127.0.0.1:1/none' }),
   async load({ year, batches }: YearOfData, location) {
-    const connector = await connect(url(), location);
+    const connector = await connectLoader(url(), location);
     try {
       const parts = [...new Set(batches.map(({ part }) => part))];
       await connector.prepare(parts);
@@ -65,7 +65,7 @@ describe('the client of PostgreSQL', () => {
     await sql(
       'GRANT USAGE ON SCHEMA zipcodekit TO reader; GRANT SELECT ON ALL TABLES IN SCHEMA zipcodekit TO reader',
     );
-    const client = await openClient({ url: as('reader') });
+    const client = await connect({ url: as('reader') });
     assert.deepEqual(await client.inState('WY'), ['82001', '82002']);
     await client.close();
     await sql('DROP OWNED BY reader');
@@ -73,16 +73,16 @@ describe('the client of PostgreSQL', () => {
 
   it('says what a user lacks who may not read', async () => {
     await load(...EVERYTHING);
-    await assert.rejects(openClient({ url: as('reader') }), {
+    await assert.rejects(connect({ url: as('reader') }), {
       code: 'denied',
       message: /GRANT|grant/u,
     });
-    await assert.rejects(openClient({ url: as('nobody') }), { code: 'denied' });
+    await assert.rejects(connect({ url: as('nobody') }), { code: 'denied' });
   });
 
   it('goes on after the server ends a connection that nobody uses', async () => {
     await load(...EVERYTHING);
-    const client = await openClient({ url: url() });
+    const client = await connect({ url: url() });
     await sql(
       "SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE pid <> pg_backend_pid() AND datname = 'postgres' AND state = 'idle'",
     );
@@ -91,10 +91,10 @@ describe('the client of PostgreSQL', () => {
   });
 
   it('does not take a table that was made and never filled for a loaded part', async () => {
-    const connector = await connect(url());
+    const connector = await connectLoader(url());
     await connector.prepare(['points']);
     await connector.close();
-    const client = await openClient({ url: url() });
+    const client = await connect({ url: url() });
     assert.deepEqual(await client.loaded(), {});
     await assert.rejects(client.find('80001'), { code: 'not_loaded' });
     await client.close();
@@ -102,17 +102,17 @@ describe('the client of PostgreSQL', () => {
 
   it('says that the server could not answer', async () => {
     await load(...EVERYTHING);
-    const client = await openClient({ url: url() });
+    const client = await connect({ url: url() });
     await sql('ALTER TABLE zipcodekit.points DROP COLUMN land_m2');
     await assert.rejects(client.find('80001'), { code: 'failed' });
     await client.close();
   });
 
   it('looks in the database that is named, in place of the one in the address', async () => {
-    await assert.rejects(openClient({ url: url(), database: 'not_there' }), {
+    await assert.rejects(connect({ url: url(), database: 'not_there' }), {
       code: 'denied',
     });
-    await assert.rejects(openClient({ url: 'no address', database: 'maps' }), {
+    await assert.rejects(connect({ url: 'no address', database: 'maps' }), {
       code: 'not_supported',
     });
   });
@@ -129,7 +129,7 @@ describe('the client of PostgreSQL', () => {
       { part: 'points', records: [point('80009', ring[0][0], ring[0][1])] },
       { part: 'boundaries', records: [{ zip: '80009', geometry }] },
     );
-    const client = await openClient({ url: url() });
+    const client = await connect({ url: url() });
     assert.deepEqual(await client.boundary('80009'), geometry);
     assert.equal((await client.find('80009'))?.lon, ring[0][0]);
     await client.close();
