@@ -10,7 +10,7 @@
 
 **Zipcode Kit loads US ZIP codes into PostgreSQL and keeps the old data live until the new data is ready.**
 
-[Documentation](https://bluerival.com/oss/zipcodekit/postgres) &middot; [Change log](https://github.com/BlueRival/zipcodekit-postgres-connector/blob/main/CHANGELOG.md)
+[Documentation](https://bluerival.com/oss/zipcodekit/databases#postgres) &middot; [Change log](https://github.com/BlueRival/zipcodekit-postgres-connector/blob/main/CHANGELOG.md)
 
 With [Zipcode Kit](https://github.com/BlueRival/zipcodekit) and PostGIS, your app can look up a ZIP code,
 list every ZIP code in a state or find the ZIP codes nearest a point.

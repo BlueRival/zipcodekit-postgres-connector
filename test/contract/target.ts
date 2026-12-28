@@ -5,7 +5,12 @@ import { readFileSync } from 'node:fs';
 import { Client } from 'pg';
 import { z } from 'zod';
 import { PARTS, type Tables } from 'zipcodekit';
-import { type Place, type Queries, type TestTarget } from 'zipcodekit/test-kit';
+import {
+  type Place,
+  type Queries,
+  type ReadPart,
+  type DatabaseTarget,
+} from 'zipcodekit/test-kit';
 import { connect } from '../../src/connector.ts';
 
 const METERS = 1000;
@@ -36,14 +41,16 @@ export async function sql(
   }
 }
 
+const zipsOf = (rows: readonly object[]): readonly string[] =>
+  z
+    .array(z.object({ zip: z.string() }))
+    .parse(rows)
+    .map(row => row.zip);
+
 const zips = async (
   text: string,
   values: readonly (string | number)[],
-): Promise<readonly string[]> =>
-  z
-    .array(z.object({ zip: z.string() }))
-    .parse(await sql(text, values))
-    .map(row => row.zip);
+): Promise<readonly string[]> => zipsOf(await sql(text, values));
 
 // The query of the README, asked of tables with other names.
 const withTables = (query: string, tables: Tables): string =>
@@ -67,7 +74,45 @@ const queriesOf = (tables: Tables): Queries => ({
     await zips(withTables(atQuery, tables), [lon, lat]),
 });
 
-export const target: TestTarget = {
+const withPassword = (password: string): string => {
+  const address = new URL(url());
+  address.password = password;
+  return address.href;
+};
+
+const OTHER = 'other-zips';
+
+// In the other database.
+async function inOther(text: string): Promise<readonly object[]> {
+  const address = new URL(url());
+  address.pathname = `/${OTHER}`;
+  const client = new Client({ connectionString: address.href });
+  await client.connect();
+  try {
+    return (await client.query(text)).rows;
+  } finally {
+    await client.end();
+  }
+}
+
+// PostgreSQL gives a bigint as a text.
+const area = z.coerce.number();
+const recordSchema = z.array(
+  z
+    .looseObject({ ['land_m2']: area, ['water_m2']: area })
+    .transform(({ ['land_m2']: landM2, ['water_m2']: waterM2, ...rest }) => ({
+      ...rest,
+      landM2,
+      waterM2,
+    })),
+);
+const COLUMNS: Readonly<Record<ReadPart, string>> = {
+  points: 'zip, lon, lat',
+  states: 'zip, state, fips, name',
+  counties: 'zip, county, name, state',
+};
+
+export const target: DatabaseTarget = {
   connect: async destination => await connect(url(), destination),
   async reset() {
     await sql('DROP SCHEMA IF EXISTS zipcodekit CASCADE');
@@ -76,6 +121,64 @@ export const target: TestTarget = {
   async markNewer() {
     await sql('UPDATE zipcodekit.parts SET layout = 1000');
   },
+  connectTo: async address => await connect(address),
+  nowhere: 'postgres://user:secret@127.0.0.1:1/zips',
+  wrongPassword: () => withPassword('wrong'),
+  records: async part =>
+    recordSchema.parse(
+      await sql(
+        `SELECT ${COLUMNS[part]}, land_m2, water_m2 FROM zipcodekit.${part}`,
+      ),
+    ),
+  async runPlan(steps) {
+    await sql(steps.join('\n'));
+  },
+  async addForeignPoints() {
+    await sql(
+      "CREATE SCHEMA zipcodekit; CREATE TABLE zipcodekit.points (mine text); INSERT INTO zipcodekit.points VALUES ('mine')",
+    );
+    return async () =>
+      (await sql("SELECT FROM zipcodekit.points WHERE mine = 'mine'"))
+        .length === 1;
+  },
+  elsewhere: {
+    destination: { database: OTHER, tables: { points: 'order' } },
+    url() {
+      const address = new URL(url());
+      address.pathname = `/${OTHER}`;
+      return address.href;
+    },
+    async make() {
+      await sql(`DROP DATABASE IF EXISTS "${OTHER}"`);
+      await sql(`CREATE DATABASE "${OTHER}"`);
+    },
+    async remove() {
+      await sql(`DROP DATABASE "${OTHER}"`);
+    },
+    zips: async () =>
+      zipsOf(await inOther('SELECT zip FROM zipcodekit."order"')),
+  },
+  refusedDestinations: [
+    { destination: { database: 'nowhere' }, code: 'denied' },
+  ],
+  async addView() {
+    await sql(
+      'CREATE SCHEMA mine; CREATE VIEW mine.zips AS SELECT zip FROM zipcodekit.points',
+    );
+    return async () => await zips('SELECT zip FROM mine.zips ORDER BY zip', []);
+  },
+  async addReference(zip) {
+    await sql(
+      `CREATE SCHEMA mine; CREATE TABLE mine.shops (zip text REFERENCES zipcodekit.points); INSERT INTO mine.shops VALUES ('${zip}')`,
+    );
+  },
+  async cutLoad() {
+    await sql(
+      'SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE pid <> pg_backend_pid() AND datname = current_database()',
+    );
+  },
+  lock: undefined,
+  badBoundary: undefined,
   queries: queriesOf({}),
   queriesOf,
 };
