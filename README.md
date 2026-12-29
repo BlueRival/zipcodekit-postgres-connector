@@ -19,7 +19,7 @@ If you're new to ZIP codes, read [how US ZIP codes work](https://bluerival.com/o
 
 - **App client.** You can look up ZIP codes in your Node.js app without writing queries.
 - **Locations.** You get the longitude and latitude of each ZIP code.
-- **Counties.** You get every county each ZIP code covers.
+- **Counties.** A ZIP code can cover several counties. Of the 41,202 ZIP codes, 33 have no county record.
 - **Boundaries.** You can load the shapes of the ZIP code areas to find which one contains a point.
 - **Updates.** Your views and foreign keys keep working after a load.
 
@@ -41,18 +41,19 @@ All Zipcode Kit packages in a release share the first two version numbers, such 
 with matching first two numbers on the machine that loads the data. Your app can use an older database
 package if its first version number matches the package that loaded the data.
 
-Your app can also use a newer package. If the older data lacks something the client needs, you get
-an `older_layout` error. Load the data again with the newer version.
+If your data was loaded with a version older than `0.5`, such as `0.4`, a `0.5` app can't look up points.
+Calls to `find()`, `near()` and `distance()` fail with a `ClientError` whose `code` is `older_layout`.
+Load the data again with `0.5` before you update your app to `0.5`.
 
 ## Quick start
 
 ```sh
 ZIPCODEKIT_URL='postgres://user:password@localhost:5432/mydatabase' npx zipcodekit load --to postgres
-# You now have the location of each ZIP code and the states and counties it covers.
+# Loads a point for each ZIP code, plus state and county records where available.
 ```
 
-The default load gives you everything you need for the first three queries below. To find which ZIP code
-contains a point, you also need the boundaries. They're a 326 MB download.
+Load the boundaries to find which ZIP code areas contain a place or to get the shape of a ZIP code.
+The boundaries are a 326 MB download.
 
 ```sh
 export ZIPCODEKIT_URL='postgres://user:password@localhost:5432/mydatabase'
@@ -64,7 +65,7 @@ To see what Zipcode Kit would run to make or update the tables, set `ZIPCODEKIT_
 
 ## Look up ZIP codes in your app
 
-Starting in version 0.4, `connect()` gives your Node.js app a client that looks up ZIP codes for you.
+`connect()` gives your Node.js app a client that looks up ZIP codes for you.
 The database user your app connects as only needs permission to read the ZIP code data.
 
 ```ts
@@ -75,8 +76,18 @@ const zips = await connect({ url });
 
 try {
   console.log(await zips.find('80203'));
-  const states = await zips.states('80203');
-  console.log(states.map(({ state }) => state)); // Includes 'CO'.
+  // {
+  //   zip: '80203',
+  //   lon: -104.982764,
+  //   lat: 39.731419,
+  //   landM2: 2830222,
+  //   waterM2: 0,
+  //   tags: ['standard'],
+  // }
+
+  const counties = await zips.counties('80203');
+  console.log(counties.map(({ name, state }) => `${name}, ${state}`));
+  // ['Denver County, CO']
 } finally {
   await zips.close();
 }
@@ -87,23 +98,27 @@ calls at once. Call `close()` when your app stops.
 
 Pass a ZIP code as a string. Pass a `place` as `{ lon, lat }`, with longitude and latitude in degrees.
 
-| Method                    | What it returns                                                                  | Part it needs |
-| ------------------------- | -------------------------------------------------------------------------------- | ------------- |
-| `find(zip)`               | The ZIP code, a point in its area and its land and water sizes in square meters. | `points`      |
-| `near(place, kilometers)` | ZIP codes whose points are within that distance, nearest first.                  | `points`      |
-| `distance(from, to)`      | The distance in kilometers between the points of two ZIP codes.                  | `points`      |
-| `states(zip)`             | States the ZIP code is in, with the most ZIP code land first.                    | `states`      |
-| `inState(state)`          | ZIP codes in a state, in ZIP code order. Pass the state's two letters.           | `states`      |
-| `counties(zip)`           | Counties the ZIP code is in, with the most ZIP code land first.                  | `counties`    |
-| `inCounty(county)`        | ZIP codes in a county, in ZIP code order. Pass the county's five digits.         | `counties`    |
-| `containing(place)`       | ZIP codes whose areas contain the place, in ZIP code order.                      | `boundaries`  |
-| `boundary(zip)`           | The ZIP code's shape in GeoJSON, a format for geographic data.                   | `boundaries`  |
-| `loaded()`                | The parts in the database and the year of each.                                  | None          |
-| `close()`                 | No value. It closes the database connections.                                    | None          |
+| Method                    | What it returns                                                                   | Part it needs |
+| ------------------------- | --------------------------------------------------------------------------------- | ------------- |
+| `find(zip)`               | The ZIP code, its point, its land and water sizes in square meters, and its tags. | `points`      |
+| `near(place, kilometers)` | ZIP codes with points within that distance, nearest first, with tags.             | `points`      |
+| `distance(from, to)`      | The distance in kilometers between the points of two ZIP codes.                   | `points`      |
+| `states(zip)`             | States the ZIP code is in, with the most ZIP code land first.                     | `states`      |
+| `inState(state)`          | ZIP codes in a state, in ZIP code order. Pass the state's two letters.            | `states`      |
+| `counties(zip)`           | Counties the ZIP code is in, with the most ZIP code land first.                   | `counties`    |
+| `inCounty(county)`        | ZIP codes in a county, in ZIP code order. Pass the county's five digits.          | `counties`    |
+| `containing(place)`       | ZIP codes whose areas contain the place, in ZIP code order.                       | `boundaries`  |
+| `boundary(zip)`           | The ZIP code's GeoJSON shape, or `undefined` if it has no area.                   | `boundaries`  |
+| `loaded()`                | The parts in the database and the year of each.                                   | None          |
+| `close()`                 | No value. It closes the database connections.                                     | None          |
 
-A place on the line between two ZIP code areas can be in both. If a ZIP code you ask for is missing
-from the data, `find()`, `distance()` and `boundary()` return `undefined`. Methods that return lists
-can return an empty list.
+A ZIP code without an area still has a point. It often shares that point with other ZIP codes in the same
+city. Its land and water sizes are both 0. The results from `near()` can include ZIP codes without an area.
+Keep only results with `landM2 > 0` to get ZIP codes with land area.
+
+GeoJSON is a format for geographic data. A place on the line between two ZIP code areas can be in both.
+If a ZIP code you ask for is missing from the data, `find()`, `distance()` and `boundary()` return
+`undefined`. Methods that return lists can return an empty list.
 
 The default load includes `points`, `states` and `counties`. Load `boundaries` to use `containing()` or
 `boundary()`. If a call needs a part you haven't loaded, the call fails with a `ClientError` whose
@@ -128,17 +143,17 @@ By default, Zipcode Kit creates the tables below in the `zipcodekit` schema of t
 
 Areas are in square meters.
 
-Each point also has `tags`, a list that says what kind of ZIP code it is: `standard`, `po-box`,
-`single-organization` or `military`. A military ZIP code also has `apo`, `fpo` or `dpo`. The list is empty when the
-kind is not known.
+Each point has a `tags` list that says what kind of ZIP code it is. The data uses `standard` and `po-box`.
+No ZIP code in the data has a `single-organization` or `military` tag. A ZIP code with the `military` tag
+also has an `apo`, `fpo` or `dpo` tag. The list is empty when the kind is unknown.
 
-| Table        | One row for                      | Columns                                                                   |
-| ------------ | -------------------------------- | ------------------------------------------------------------------------- |
-| `points`     | each ZIP                         | `zip`, `lon`, `lat`, `land_m2`, `water_m2`, `tags`, `point` (`geography`) |
-| `states`     | each ZIP in each of its states   | `zip`, `state` (`CO`), `fips` (`08`), `name`, `land_m2`, `water_m2`       |
-| `counties`   | each ZIP in each of its counties | `zip`, `county` (`08059`), `name`, `state` (`CO`), `land_m2`, `water_m2`  |
-| `boundaries` | each ZIP                         | `zip`, `boundary` (`geometry`, SRID 4326)                                 |
-| `parts`      | each table above                 | `part`, `layout`, `year`: what the connector remembers                    |
+| Table        | One row for                                   | Columns                                                                   |
+| ------------ | --------------------------------------------- | ------------------------------------------------------------------------- |
+| `points`     | each ZIP code, with or without an area        | `zip`, `lon`, `lat`, `land_m2`, `water_m2`, `tags`, `point` (`geography`) |
+| `states`     | each ZIP in each of its states                | `zip`, `state` (`CO`), `fips` (`08`), `name`, `land_m2`, `water_m2`       |
+| `counties`   | each ZIP code in each of its counties         | `zip`, `county` (`08059`), `name`, `state` (`CO`), `land_m2`, `water_m2`  |
+| `boundaries` | each ZIP code with an area (33,791 of 41,202) | `zip`, `boundary` (`geometry`, SRID 4326)                                 |
+| `parts`      | each table above                              | `part`, `layout`, `year`: what the connector remembers                    |
 
 Your app keeps reading the old data until the new data is complete. Then the connector updates the rows
 in all the tables in one transaction. The tables stay in place, so your views and foreign keys keep working.
