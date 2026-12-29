@@ -37,7 +37,7 @@ Install both `zipcodekit` and `@zipcodekit/postgres` on the machine that loads t
 only runs your app needs `@zipcodekit/postgres`. The package comes with the PostgreSQL driver, the
 library it uses to talk to the database.
 
-All Zipcode Kit packages in a release share the first two version numbers, such as `0.4`. Use packages
+All Zipcode Kit packages in a release share the first two version numbers, such as `0.5`. Use packages
 with matching first two numbers on the machine that loads the data. Your app can use an older database
 package if its first version number matches the package that loaded the data.
 
@@ -128,13 +128,17 @@ By default, Zipcode Kit creates the tables below in the `zipcodekit` schema of t
 
 Areas are in square meters.
 
-| Table        | One row for                      | Columns                                                                  |
-| ------------ | -------------------------------- | ------------------------------------------------------------------------ |
-| `points`     | each ZIP                         | `zip`, `lon`, `lat`, `land_m2`, `water_m2`, `point` (`geography`)        |
-| `states`     | each ZIP in each of its states   | `zip`, `state` (`CO`), `fips` (`08`), `name`, `land_m2`, `water_m2`      |
-| `counties`   | each ZIP in each of its counties | `zip`, `county` (`08059`), `name`, `state` (`CO`), `land_m2`, `water_m2` |
-| `boundaries` | each ZIP                         | `zip`, `boundary` (`geometry`, SRID 4326)                                |
-| `parts`      | each table above                 | `part`, `layout`, `year`: what the connector remembers                   |
+Each point also has `tags`, a list that says what kind of ZIP code it is: `standard`, `po-box`,
+`single-organization` or `military`. A military ZIP code also has `apo`, `fpo` or `dpo`. The list is empty when the
+kind is not known.
+
+| Table        | One row for                      | Columns                                                                   |
+| ------------ | -------------------------------- | ------------------------------------------------------------------------- |
+| `points`     | each ZIP                         | `zip`, `lon`, `lat`, `land_m2`, `water_m2`, `tags`, `point` (`geography`) |
+| `states`     | each ZIP in each of its states   | `zip`, `state` (`CO`), `fips` (`08`), `name`, `land_m2`, `water_m2`       |
+| `counties`   | each ZIP in each of its counties | `zip`, `county` (`08059`), `name`, `state` (`CO`), `land_m2`, `water_m2`  |
+| `boundaries` | each ZIP                         | `zip`, `boundary` (`geometry`, SRID 4326)                                 |
+| `parts`      | each table above                 | `part`, `layout`, `year`: what the connector remembers                    |
 
 Your app keeps reading the old data until the new data is complete. Then the connector updates the rows
 in all the tables in one transaction. The tables stay in place, so your views and foreign keys keep working.
@@ -189,7 +193,7 @@ We run all four queries against a real PostgreSQL database in the connector's te
 Look up the longitude and latitude of a ZIP code. `$1` is the ZIP code.
 
 ```sql
-SELECT lon, lat FROM zipcodekit.points WHERE zip = $1
+SELECT lon, lat, tags FROM zipcodekit.points WHERE zip = $1
 ```
 
 List every ZIP code in a state. `$1` is the state abbreviation, such as `CO`.
