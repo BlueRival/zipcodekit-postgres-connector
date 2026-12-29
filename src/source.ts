@@ -69,7 +69,7 @@ const askOn =
 
 // The layouts of the tables that the statements below read.
 const NEEDS: Readonly<Record<Part, number>> = {
-  points: 1,
+  points: 2,
   states: 1,
   counties: 1,
   boundaries: 1,
@@ -81,7 +81,7 @@ const METERS = 1000;
 const MARGIN = 1.001;
 
 const AREAS = 'land_m2::float8 AS "landM2", water_m2::float8 AS "waterM2"';
-const POINT = `SELECT zip, lon, lat, ${AREAS} FROM`;
+const POINT = `SELECT zip, lon, lat, ${AREAS}, tags FROM`;
 
 const zipSchema = z.object({ zip: z.string() });
 

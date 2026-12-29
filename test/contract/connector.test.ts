@@ -17,7 +17,14 @@ describe('the test kit', () => {
 
 const points = (...zips: readonly string[]): Batch => ({
   part: 'points',
-  records: zips.map(zip => ({ zip, lon: 0, lat: 0, landM2: 1, waterM2: 0 })),
+  records: zips.map(zip => ({
+    zip,
+    lon: 0,
+    lat: 0,
+    landM2: 1,
+    waterM2: 0,
+    tags: ['standard'],
+  })),
 });
 
 async function using(
@@ -61,6 +68,28 @@ describe('a load', () => {
     const before = await sql(rows);
     await load('00001', '00002');
     assert.deepEqual(await sql(rows), before);
+  });
+});
+
+describe('the tables of version 0.4', () => {
+  it('get the tags at the next load, and stay in place', async () => {
+    await target.reset();
+    await sql(
+      `CREATE EXTENSION IF NOT EXISTS postgis;
+      CREATE SCHEMA zipcodekit;
+      CREATE TABLE zipcodekit.parts (part text PRIMARY KEY, layout integer NOT NULL, year integer);
+      INSERT INTO zipcodekit.parts VALUES ('points', 1, 2026);
+      CREATE TABLE zipcodekit.points (zip text PRIMARY KEY, lon double precision NOT NULL, lat double precision NOT NULL, land_m2 bigint NOT NULL, water_m2 bigint NOT NULL, point geography(Point, 4326) NOT NULL);
+      INSERT INTO zipcodekit.points VALUES ('00000', 0, 0, 1, 0, 'POINT(0 0)');
+      CREATE SCHEMA mine;
+      CREATE VIEW mine.zips AS SELECT zip FROM zipcodekit.points`,
+    );
+    await load('00000', '00001');
+    assert.deepEqual(await target.queries.tags('00000'), ['standard']);
+    assert.deepEqual(await sql('SELECT zip FROM mine.zips ORDER BY zip'), [
+      { zip: '00000' },
+      { zip: '00001' },
+    ]);
   });
 });
 

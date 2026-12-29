@@ -61,12 +61,28 @@ const withTables = (query: string, tables: Tables): string =>
       : text.replaceAll(`zipcodekit.${part}`, `zipcodekit.${name}`);
   }, query);
 
+const zipSchema = z.tuple([
+  z.object({
+    lon: z.number(),
+    lat: z.number(),
+    tags: z.array(z.string()).readonly(),
+  }),
+]);
+
+async function findZip(
+  zip: string,
+  tables: Tables,
+): Promise<(Place & { readonly tags: readonly string[] }) | undefined> {
+  const rows = await sql(withTables(zipQuery, tables), [zip]);
+  return rows.length === 0 ? undefined : zipSchema.parse(rows)[0];
+}
+
 const queriesOf = (tables: Tables): Queries => ({
-  async zip(zip): Promise<Place | undefined> {
-    return z
-      .array(z.object({ lon: z.number(), lat: z.number() }))
-      .parse(await sql(withTables(zipQuery, tables), [zip]))[0];
+  async zip(zip) {
+    const found = await findZip(zip, tables);
+    return found === undefined ? undefined : { lon: found.lon, lat: found.lat };
   },
+  tags: async zip => (await findZip(zip, tables))?.tags,
   inState: async state => await zips(withTables(stateQuery, tables), [state]),
   near: async ({ lon, lat }, kilometers) =>
     await zips(withTables(nearQuery, tables), [lon, lat, kilometers * METERS]),
@@ -107,7 +123,7 @@ const recordSchema = z.array(
     })),
 );
 const COLUMNS: Readonly<Record<ReadPart, string>> = {
-  points: 'zip, lon, lat',
+  points: 'zip, lon, lat, tags',
   states: 'zip, state, fips, name',
   counties: 'zip, county, name, state',
 };

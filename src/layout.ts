@@ -9,36 +9,41 @@ const AREAS = 'land_m2 bigint NOT NULL, water_m2 bigint NOT NULL';
 
 type Steps = readonly (readonly string[])[];
 
+const pointSteps = ({ live, index }: Names): Steps => [
+  [
+    `CREATE TABLE ${live('points')} (zip text PRIMARY KEY, lon double precision NOT NULL, lat double precision NOT NULL, ${AREAS}, point geography(Point, 4326) NOT NULL)`,
+    `CREATE INDEX ${index('points', 'point')} ON ${live('points')} USING gist (point)`,
+  ],
+  [
+    `ALTER TABLE ${live('points')} ADD COLUMN tags text[] NOT NULL DEFAULT '{}'`,
+  ],
+];
+
 /** The steps of each table. The version of a table is the number of its steps that ran. */
-export const stepsOf = ({
-  live,
-  index,
-}: Names): Readonly<Record<Part, Steps>> => ({
-  points: [
-    [
-      `CREATE TABLE ${live('points')} (zip text PRIMARY KEY, lon double precision NOT NULL, lat double precision NOT NULL, ${AREAS}, point geography(Point, 4326) NOT NULL)`,
-      `CREATE INDEX ${index('points', 'point')} ON ${live('points')} USING gist (point)`,
+export const stepsOf = (names: Names): Readonly<Record<Part, Steps>> => {
+  const { live, index } = names;
+  return {
+    points: pointSteps(names),
+    states: [
+      [
+        `CREATE TABLE ${live('states')} (zip text NOT NULL, state text NOT NULL, fips text NOT NULL, name text NOT NULL, ${AREAS}, PRIMARY KEY (zip, state))`,
+        `CREATE INDEX ${index('states', 'state')} ON ${live('states')} (state, zip)`,
+      ],
     ],
-  ],
-  states: [
-    [
-      `CREATE TABLE ${live('states')} (zip text NOT NULL, state text NOT NULL, fips text NOT NULL, name text NOT NULL, ${AREAS}, PRIMARY KEY (zip, state))`,
-      `CREATE INDEX ${index('states', 'state')} ON ${live('states')} (state, zip)`,
+    counties: [
+      [
+        `CREATE TABLE ${live('counties')} (zip text NOT NULL, county text NOT NULL, name text NOT NULL, state text NOT NULL, ${AREAS}, PRIMARY KEY (zip, county))`,
+        `CREATE INDEX ${index('counties', 'county')} ON ${live('counties')} (county, zip)`,
+      ],
     ],
-  ],
-  counties: [
-    [
-      `CREATE TABLE ${live('counties')} (zip text NOT NULL, county text NOT NULL, name text NOT NULL, state text NOT NULL, ${AREAS}, PRIMARY KEY (zip, county))`,
-      `CREATE INDEX ${index('counties', 'county')} ON ${live('counties')} (county, zip)`,
+    boundaries: [
+      [
+        `CREATE TABLE ${live('boundaries')} (zip text PRIMARY KEY, boundary geometry(MultiPolygon, 4326) NOT NULL)`,
+        `CREATE INDEX ${index('boundaries', 'boundary')} ON ${live('boundaries')} USING gist (boundary)`,
+      ],
     ],
-  ],
-  boundaries: [
-    [
-      `CREATE TABLE ${live('boundaries')} (zip text PRIMARY KEY, boundary geometry(MultiPolygon, 4326) NOT NULL)`,
-      `CREATE INDEX ${index('boundaries', 'boundary')} ON ${live('boundaries')} USING gist (boundary)`,
-    ],
-  ],
-});
+  };
+};
 
 export const createSchema = ({ schema }: Names): string =>
   `CREATE SCHEMA ${schema}`;
@@ -71,10 +76,10 @@ const AREA_COLUMNS = ['land_m2', 'water_m2'];
 export const SHAPES: Readonly<Record<Part, Shape>> = {
   points: {
     key: ['zip'],
-    columns: ['zip', 'lon', 'lat', ...AREA_COLUMNS, 'point'],
-    record: `zip text, lon double precision, lat double precision, ${AREA_FIELDS}`,
+    columns: ['zip', 'lon', 'lat', ...AREA_COLUMNS, 'tags', 'point'],
+    record: `zip text, lon double precision, lat double precision, ${AREA_FIELDS}, tags text[]`,
     values:
-      'r.zip, r.lon, r.lat, r."landM2", r."waterM2", ST_SetSRID(ST_MakePoint(r.lon, r.lat), 4326)::geography',
+      'r.zip, r.lon, r.lat, r."landM2", r."waterM2", r.tags, ST_SetSRID(ST_MakePoint(r.lon, r.lat), 4326)::geography',
   },
   states: {
     key: ['zip', 'state'],
