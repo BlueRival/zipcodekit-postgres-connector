@@ -2,7 +2,7 @@
   "name": "@zipcodekit/postgres",
   "description": "Looks up US ZIP codes in PostgreSQL, and loads them there. A connector for Zipcode Kit.",
   "author": "Anthony Hildoer <anthony@bluerival.com>",
-  "version": "0.5.1",
+  "version": "0.5.2",
   "repository": {
     "type": "git",
     "url": "git+https://github.com/BlueRival/zipcodekit-postgres-connector.git"
